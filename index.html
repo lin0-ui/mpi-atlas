@@ -1,0 +1,1569 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPI 通信原语图鉴</title>
+<style>
+:root{
+  --paper:#FCFBF7; --surface:#FFFFFF; --stage:#F7F5EF;
+  --line:#EAE5D9; --line-soft:#F1EDE3;
+  --ink:#2A2724; --ink2:#6B655C; --ink3:#9C968B;
+  --accent:#C0645A; --accent-soft:rgba(192,100,90,.10); --accent-line:rgba(192,100,90,.35);
+  --t-lotus:#F5E7E3; --t-bamboo:#E9F0E8; --t-celadon:#E6EDEF;
+  --ease:cubic-bezier(.22,.61,.36,1);
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px; --s8:64px;
+  --r1:4px; --r2:8px; --r3:12px; --r4:20px;
+  --f1:12px; --f2:14px; --f3:16px; --f4:20px; --f5:26px; --f6:34px; --f7:44px;
+  --serif:"Noto Serif SC","Songti SC",Georgia,"SimSun",serif;
+  --sans:"Noto Sans SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--paper); color:var(--ink);
+  font-family:var(--sans); font-size:var(--f3); line-height:1.72;
+  font-weight:300; letter-spacing:.01em;
+  padding-bottom:96px;
+}
+::selection{background:var(--accent-soft); color:var(--ink)}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.wrap{max-width:1080px;margin:0 auto;padding:0 var(--s5)}
+
+/* ===== 顶栏 ===== */
+.bar{
+  position:sticky; top:0; z-index:20;
+  background:rgba(252,251,247,.94);
+  backdrop-filter:saturate(120%) blur(6px);
+  border-bottom:1px solid var(--line);
+}
+.bar-in{max-width:1080px;margin:0 auto;padding:0 var(--s5);height:56px;display:flex;align-items:center;gap:var(--s4)}
+.brand{display:flex;align-items:baseline;gap:var(--s2);font-family:var(--serif);font-size:var(--f2);letter-spacing:.12em}
+.brand .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);display:inline-block;transform:translateY(-3px)}
+.crumb{flex:1;display:flex;align-items:center;gap:var(--s2);font-size:var(--f2);color:var(--ink3);min-width:0}
+.crumb .seg{transition:color .24s var(--ease),opacity .24s var(--ease);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb .seg.on{color:var(--ink)}
+.crumb .sep{opacity:.5}
+.pager{display:flex;align-items:center;gap:var(--s3);font-size:var(--f2);color:var(--ink3)}
+.pager .idx{font-family:var(--mono);font-size:var(--f1);letter-spacing:.06em}
+.pg{width:26px;height:26px;border-radius:var(--r2);display:grid;place-items:center;transition:background .2s,transform .18s var(--ease),color .2s}
+.pg:hover{background:var(--line-soft);color:var(--ink)}
+.pg:active{transform:scale(.94)}
+.pg[disabled]{opacity:.25;pointer-events:none}
+
+/* ===== 视图切换 ===== */
+#app{transition:opacity .16s var(--ease),transform .16s var(--ease)}
+#app.leave{opacity:0;transform:translateY(-6px)}
+.st{opacity:1}
+#app.enter .st{animation:riseIn .52s var(--ease) both}
+@keyframes riseIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  #app.enter .st{animation-duration:.01s}
+  .pkt{transition-duration:.01s !important}
+}
+
+/* ===== 首页 ===== */
+.hero{padding:var(--s8) 0 var(--s6)}
+.hero .kicker{font-size:var(--f1);letter-spacing:.3em;color:var(--ink3);margin-bottom:var(--s4)}
+.hero h1{font-family:var(--serif);font-weight:500;font-size:var(--f7);line-height:1.3;letter-spacing:.02em}
+.hero .lede{margin-top:var(--s4);max-width:560px;color:var(--ink2);font-size:var(--f3)}
+.hero .meta{margin-top:var(--s6);display:flex;gap:var(--s6);font-size:var(--f1);color:var(--ink3);letter-spacing:.12em}
+.hero .meta b{font-family:var(--mono);font-weight:400;color:var(--accent);font-size:var(--f2)}
+.rule{height:1px;background:var(--line);margin:var(--s6) 0}
+.grid-groups{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s2) var(--s5);padding-bottom:var(--s8)}
+.gcard{display:block;padding:var(--s5) var(--s4) var(--s5) 0;transition:background .3s var(--ease)}
+.gcard .top{display:flex;align-items:center;gap:var(--s3);margin-bottom:var(--s3)}
+.seal{
+  width:28px;height:28px;flex:none;background:var(--accent);color:#FBFAF6;
+  border-radius:4px 5px 4px 5px;display:grid;place-items:center;
+  font-family:var(--serif);font-size:13px;line-height:1;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);
+  transition:transform .4s var(--ease);
+}
+.gcard:hover .seal{transform:translateY(-3px)}
+.gcard h3{font-family:var(--serif);font-weight:500;font-size:var(--f5);line-height:1.3}
+.gcard .en{font-family:var(--mono);font-size:11px;color:var(--ink3);letter-spacing:.08em;text-transform:uppercase}
+.gcard p{font-size:var(--f2);color:var(--ink2);margin-top:var(--s2);line-height:1.7}
+.gcard .n{font-family:var(--mono);font-size:var(--f1);color:var(--accent);margin-top:var(--s3);letter-spacing:.06em}
+
+/* ===== 分组页 ===== */
+.ghead{padding:var(--s7) 0 var(--s5);display:flex;align-items:flex-end;gap:var(--s5)}
+.ghead .seal{width:44px;height:44px;font-size:16px;border-radius:5px}
+.ghead h2{font-family:var(--serif);font-weight:500;font-size:var(--f6)}
+.ghead .en{font-family:var(--mono);font-size:11px;color:var(--ink3);letter-spacing:.14em;text-transform:uppercase;margin-top:2px}
+.ghead .desc{margin-left:auto;max-width:360px;font-size:var(--f2);color:var(--ink2);text-align:right}
+.flist{padding-bottom:var(--s8)}
+.frow{
+  display:grid;grid-template-columns:230px 1fr auto;gap:var(--s4);
+  align-items:baseline;padding:var(--s4) 0 var(--s4) var(--s4);
+  border-bottom:1px solid var(--line-soft);
+  position:relative; transition:background .3s var(--ease);
+}
+.frow::before{
+  content:"";position:absolute;left:0;top:50%;width:2px;height:0;background:var(--accent);
+  border-radius:2px;transform:translateY(-50%);transition:height .34s var(--ease);
+}
+.frow:hover{background:rgba(42,39,36,.014)}
+.frow:hover::before{height:56%}
+.frow .fname{font-family:var(--mono);font-size:var(--f2);letter-spacing:.02em;color:var(--ink);transition:color .24s}
+.frow:hover .fname{color:var(--accent)}
+.frow .fdesc{font-size:var(--f2);color:var(--ink2)}
+.frow .tags{display:flex;gap:var(--s2);justify-self:end}
+.tag{font-size:11px;letter-spacing:.04em;color:var(--ink3);padding:1px 0;white-space:nowrap}
+.tag.k{color:var(--accent)}
+
+/* ===== 函数页 ===== */
+.fn-head{padding:var(--s7) 0 var(--s5)}
+.fn-top{display:flex;align-items:center;gap:var(--s3);margin-bottom:var(--s3)}
+.fn-top .tag{font-family:var(--serif)}
+.fn-head h2{font-family:var(--serif);font-weight:500;font-size:var(--f7);letter-spacing:.01em;line-height:1.2}
+.fn-head .lede{margin-top:var(--s3);font-size:var(--f3);color:var(--ink2);max-width:640px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 232px;gap:var(--s7);padding-bottom:var(--s8)}
+@media (max-width:900px){.cols{grid-template-columns:1fr}.side{display:none}}
+
+.sig{
+  font-family:var(--mono);font-size:var(--f2);line-height:2;
+  background:var(--surface);border-radius:var(--r3);padding:var(--s4) var(--s5);
+  color:var(--ink2);word-break:break-word;
+}
+.sig .fn{color:var(--ink);font-weight:500}
+.sig .p{cursor:default;border-radius:3px;padding:1px 2px;transition:background .22s var(--ease),color .22s var(--ease)}
+.sig .p.hi{background:var(--accent-soft);color:var(--accent)}
+.sig .ty{color:var(--ink3)}
+
+.sec{margin-top:var(--s6)}
+.sec-h{display:flex;align-items:center;gap:var(--s3);margin-bottom:var(--s3)}
+.sec-h .ln{width:22px;height:1px;background:var(--accent);flex:none}
+.sec-h h3{font-family:var(--serif);font-weight:500;font-size:var(--f4);letter-spacing:.02em}
+
+.ptable{width:100%;border-collapse:collapse}
+.ptable tr{border-bottom:1px solid var(--line-soft);transition:background .24s var(--ease)}
+.ptable tr.hi{background:var(--accent-soft)}
+.ptable td{padding:var(--s3) var(--s2);vertical-align:top;font-size:var(--f2)}
+.ptable td.nm{font-family:var(--mono);color:var(--ink);width:130px}
+.ptable td.ty{font-family:var(--mono);color:var(--ink3);width:150px;font-size:12px}
+.ptable td.dir{width:58px;font-size:11px;letter-spacing:.08em;color:var(--ink3)}
+.ptable td.dir.IN{color:var(--ink2)}
+.ptable td.dir.OUT{color:var(--accent)}
+.ptable td.dir.INOUT{color:var(--accent);opacity:.75}
+.ptable td.hm{color:var(--ink2)}
+
+/* ===== 舞台 ===== */
+.stage{background:var(--stage);border-radius:var(--r4);padding:var(--s5);position:relative;overflow:hidden}
+.stage-top{display:flex;align-items:center;gap:var(--s3);min-height:24px;margin-bottom:var(--s4)}
+.step-chip{
+  font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--accent);
+  background:var(--accent-soft);border-radius:var(--r1);padding:2px 6px;flex:none;
+  transition:opacity .24s var(--ease);
+}
+.nar{font-size:var(--f2);color:var(--ink2);line-height:1.6;transition:opacity .28s var(--ease)}
+.nar.fade{opacity:0}
+.cv{position:relative;min-height:230px;display:flex;align-items:center;justify-content:center}
+.ctrl{display:flex;align-items:center;gap:var(--s1);margin-top:var(--s4);flex-wrap:wrap}
+.btn{font-size:var(--f2);color:var(--ink2);padding:5px var(--s3);border-radius:var(--r2);transition:background .22s var(--ease),color .22s var(--ease),transform .14s var(--ease)}
+.btn:hover{background:#EFEBE1;color:var(--ink)}
+.btn:active{transform:scale(.98)}
+.btn.pri{color:var(--accent)}
+.btn.on{color:var(--accent);background:var(--accent-soft)}
+.ctrl .sp{flex:1}
+.segm{display:flex;gap:2px;background:#EFEBE1;border-radius:var(--r2);padding:2px}
+.segm button{font-size:12px;padding:3px 9px;border-radius:6px;color:var(--ink3);transition:all .24s var(--ease)}
+.segm button.on{background:var(--surface);color:var(--accent)}
+
+/* 进程方块 */
+.proc{
+  width:60px;height:60px;border-radius:var(--r3);background:var(--surface);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  position:relative;z-index:2;
+  transition:background .3s var(--ease),box-shadow .3s var(--ease),transform .3s var(--ease),opacity .3s;
+}
+.proc .r{font-family:var(--mono);font-size:9px;letter-spacing:.06em;color:var(--ink3)}
+.proc .v{font-size:var(--f2);color:var(--ink2)}
+.proc.on{background:var(--accent-soft)}
+.proc.on .v{color:var(--accent)}
+.proc.blocked{box-shadow:inset 0 0 0 1px var(--accent);animation:breathe 2.4s var(--ease) infinite}
+@keyframes breathe{0%,100%{opacity:1}50%{opacity:.62}}
+.proc.dim{opacity:.35}
+.pkt{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--accent);z-index:3;pointer-events:none;
+  transform:translate(-50%,-50%);transition:left var(--dur) var(--ease),top var(--dur) var(--ease),opacity .3s}
+.pkt::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:1px solid var(--accent-line);opacity:0;transition:opacity .3s}
+.pkt.arr::after{animation:ring .62s var(--ease) forwards}
+@keyframes ring{0%{opacity:.9;transform:scale(.6)}100%{opacity:0;transform:scale(1.9)}}
+.pkt.txt{width:auto;height:auto;border-radius:var(--r1);padding:1px 5px;font-family:var(--mono);font-size:10px;color:var(--surface)}
+.pkt.txt::after{display:none}
+
+/* 时间轴模型 */
+.tl{width:100%}
+.tl .lane{display:grid;grid-template-columns:104px 1fr;align-items:center;gap:var(--s3);margin-bottom:var(--s4)}
+.tl .lname{font-family:var(--mono);font-size:11px;color:var(--ink3);text-align:right;letter-spacing:.02em}
+.tl .track{height:22px;background:#F0EDE4;border-radius:11px;position:relative;overflow:visible;display:flex;align-items:center;padding:0 2px;gap:4px}
+.tl .bar{position:relative;left:auto;top:auto;height:18px;border-radius:9px;background:var(--t-lotus);width:0;flex:none;
+  transition:width .56s var(--ease),background .3s}
+.tl .bar.s1{background:#E9E1D3}
+.tl .bar.s2{background:rgba(192,100,90,.20)}
+.tl .bar.s3{background:#DEE9DE}
+.tl .bar.peer{background:#E2EAEC}
+.tl .bar.done{background:var(--t-bamboo)}
+.tl .axis{display:grid;grid-template-columns:104px 1fr;gap:var(--s3);margin-top:var(--s2)}
+.tl .tickrow{display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:var(--ink3);letter-spacing:.06em}
+.tl .ret{position:absolute;top:-6px;bottom:-6px;width:1px;background:var(--accent);opacity:0;transition:opacity .3s,left var(--dur) var(--ease)}
+.tl .ret::after{content:"返回";position:absolute;top:-17px;left:5px;font-size:9px;color:var(--accent);white-space:nowrap}
+.tl .ret.show{opacity:1}
+
+/* 网状矩阵 */
+.mesh{display:grid;gap:6px}
+.cell{width:40px;height:40px;font-size:11px;border-radius:var(--r1);background:#EFEBE1;display:grid;place-items:center;
+  font-family:var(--mono);font-size:10px;color:var(--ink3);transition:background .42s var(--ease),color .42s var(--ease),transform .42s var(--ease)}
+.cell.f{background:var(--accent-soft);color:var(--accent)}
+.cell.diag{background:transparent;color:var(--ink3);box-shadow:inset 0 0 0 1px var(--line)}
+.mrow{display:grid;grid-template-columns:34px auto;gap:6px;align-items:center}
+.rlab{font-family:var(--mono);font-size:9px;color:var(--ink3);text-align:right}
+
+/* 归约树 */
+.tree{display:flex;align-items:center;gap:var(--s6)}
+.tcol{display:flex;flex-direction:column;gap:var(--s3);align-items:center}
+.node{min-width:52px;padding:5px 8px;border-radius:var(--r2);background:var(--surface);font-family:var(--mono);font-size:12px;color:var(--ink2);
+  transition:background .4s var(--ease),color .4s var(--ease),transform .4s var(--ease)}
+.node.on{background:var(--accent-soft);color:var(--accent);transform:translateY(-1px)}
+.node.big{font-size:var(--f3);padding:8px 14px}
+
+/* 布局拼块 */
+.mem{width:100%}
+.memrow{display:flex;gap:3px;margin-bottom:var(--s3);align-items:stretch}
+.blk{height:34px;border-radius:var(--r1);background:#EFEBE1;display:grid;place-items:center;font-family:var(--mono);font-size:10px;color:var(--ink3);
+  transition:background .4s var(--ease),color .4s var(--ease),flex-grow .5s var(--ease)}
+.blk.on{background:var(--accent-soft);color:var(--accent)}
+.ruler{display:flex;font-family:var(--mono);font-size:9px;color:var(--ink3);margin-bottom:var(--s2)}
+.ruler span{flex:1;text-align:center}
+
+.rq{width:76px;height:66px;border-radius:var(--r3);background:var(--surface);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;transition:background .34s var(--ease),box-shadow .34s var(--ease),opacity .34s}
+.rq .qt{font-size:10px;color:var(--ink3);letter-spacing:.04em}
+.rq .qv{font-family:var(--mono);font-size:11px;color:var(--ink2);transition:color .34s}
+.rq.active{box-shadow:inset 0 0 0 1px var(--accent-line)}
+.rq.active .qv{color:var(--accent)}
+.rq.done{background:var(--t-bamboo)}
+.rq.done .qv{color:#5C7A62}
+.rq.dead{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.rq.dead .qv{color:var(--ink3)}
+.rq.blocked{box-shadow:inset 0 0 0 1px var(--accent);animation:breathe 2.4s var(--ease) infinite}
+
+/* 门闸 */
+.gate{position:relative;display:flex;gap:var(--s5);align-items:flex-end}
+.gateline{position:absolute;left:-6%;right:-6%;top:18px;height:1px;background:var(--line);transform:scaleX(0);transform-origin:left;
+  transition:transform .5s var(--ease),background .4s}
+.gateline.open{transform:scaleX(1);background:var(--accent-line)}
+
+/* 右侧同组 */
+.side{padding-top:var(--s2)}
+.side h4{font-family:var(--serif);font-weight:400;font-size:var(--f2);color:var(--ink3);letter-spacing:.12em;margin-bottom:var(--s3)}
+.side a{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);padding:7px 10px 7px 0;font-family:var(--mono);font-size:11px;color:var(--ink3);
+  border-bottom:1px solid var(--line-soft);transition:color .22s var(--ease),padding .24s var(--ease)}
+.side a:hover{color:var(--ink);padding-left:4px}
+.side a.on{color:var(--accent)}
+.side a.on::after{content:"";width:14px;height:1px;background:var(--accent)}
+
+/* 语义与坑 */
+.sem{display:flex;flex-direction:column;gap:var(--s3)}
+.sem li{list-style:none;display:grid;grid-template-columns:20px 1fr;gap:var(--s2);font-size:var(--f2);color:var(--ink2);line-height:1.75}
+.sem li i{font-family:var(--mono);font-size:10px;color:var(--accent);font-style:normal;padding-top:4px;letter-spacing:.06em}
+.pit{display:flex;flex-direction:column;gap:var(--s3)}
+.pit li{list-style:none;display:grid;grid-template-columns:14px 1fr;gap:var(--s2);font-size:var(--f2);color:var(--ink2)}
+.pit li .d{width:5px;height:5px;border-radius:50%;background:var(--accent);margin-top:9px;transition:transform .24s var(--ease)}
+.pit li:hover .d{transform:scale(1.3)}
+
+/* 结尾 */
+.colophon{margin-top:var(--s8);padding-top:var(--s5);border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;
+  font-size:11px;color:var(--ink3);letter-spacing:.1em}
+.wave{height:34px;width:100%;overflow:hidden;opacity:.5}
+.wave svg{width:200%;height:34px;animation:drift 26s linear infinite}
+@keyframes drift{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+/* 模式对照 */
+.modes{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--s5)}
+.mcard{padding:var(--s5) 0}
+.mcard h4{font-family:var(--serif);font-size:var(--f4);font-weight:500}
+.mcard .en{font-family:var(--mono);font-size:10px;color:var(--ink3);letter-spacing:.1em;margin-bottom:var(--s3)}
+.mcard p{font-size:var(--f2);color:var(--ink2);margin-top:var(--s2);line-height:1.7}
+
+@media (max-width:900px){
+  .grid-groups{grid-template-columns:repeat(2,1fr)}
+  .hero h1{font-size:var(--f6)}
+  .frow{grid-template-columns:1fr auto;gap:var(--s2) var(--s3)}
+  .frow .fdesc{grid-column:1/2}
+  .ghead{flex-wrap:wrap}
+  .ghead .desc{margin-left:0;text-align:left}
+  .modes{grid-template-columns:1fr}
+  .ptable td.ty{display:none}
+}
+@media (max-width:600px){
+  .grid-groups{grid-template-columns:1fr}
+  .hero{padding:var(--s6) 0}
+  .wrap,.bar-in{padding:0 var(--s4)}
+  .frow .tags{display:none}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <a class="brand" href="#/" id="brand"><span class="dot"></span><span>MPI 图鉴</span></a>
+    <div class="crumb" id="crumb"></div>
+    <div class="pager" id="pager"></div>
+  </div>
+</header>
+<main id="app"></main>
+<footer class="wrap" id="foot"></footer>
+<script>
+/* ===================== 数据层 ===================== */
+var PD = {
+  sbuf:['buf','const void *','IN','发送缓冲区首地址'],
+  rbuf:['buf','void *','OUT','接收缓冲区首地址'],
+  rbufio:['buf','void *','INOUT','缓冲区首地址，既作输入也接结果'],
+  count:['count','int','IN','元素个数；接收时是上限'],
+  scount:['sendcount','int','IN','给每个进程发送的元素个数'],
+  rcount:['recvcount','int','IN','从每个进程接收的元素个数'],
+  datatype:['datatype','MPI_Datatype','IN','元素数据类型'],
+  sdatatype:['sendtype','MPI_Datatype','IN','发送元素类型'],
+  rdatatype:['recvtype','MPI_Datatype','IN','接收元素类型'],
+  dest:['dest','int','IN','目标进程编号'],
+  source:['source','int','IN','源进程编号'],
+  tag:['tag','int','IN','消息标签，收发必须一致'],
+  sendtag:['sendtag','int','IN','发送消息标签'],
+  recvtag:['recvtag','int','IN','接收消息标签'],
+  comm:['comm','MPI_Comm','IN','通信域，决定谁和谁通信'],
+  root:['root','int','IN','根进程编号'],
+  req:['request','MPI_Request *','OUT','请求句柄，用来追踪未完成的通信'],
+  reqin:['request','MPI_Request *','INOUT','请求句柄，完成后被置为 NULL'],
+  reqs:['array_of_requests','MPI_Request []','INOUT','请求数组'],
+  stats:['array_of_statuses','MPI_Status []','OUT','逐条返回状态，可传 MPI_STATUSES_IGNORE'],
+  status:['status','MPI_Status *','OUT','携带来源、标签与实际长度'],
+  flag:['flag','int *','OUT','是否完成，非 0 表示已完成'],
+  index:['index','int *','OUT','已完成请求的下标；全空时为 MPI_UNDEFINED'],
+  outcount:['outcount','int *','OUT','实际完成的请求个数'],
+  indices:['indices','int []','OUT','已完成请求的下标列表'],
+  op:['op','MPI_Op','IN','归约算子，如 MPI_SUM、MPI_MAX'],
+  counts:['counts','const int []','IN','各进程数据块的长度'],
+  displs:['displs','const int []','IN','各数据块在缓冲区中的起始偏移'],
+  sdispls:['senddispls','const int []','IN','发送块在各进程缓冲区中的偏移'],
+  rdispls:['recvdispls','const int []','IN','接收块在根缓冲区中的偏移'],
+  rcounts:['recvcounts','const int []','IN','各进程接收块的长度'],
+  scounts:['sendcounts','const int []','IN','发给各进程的元素个数'],
+  sendbuf:['sendbuf','const void *','IN','发送缓冲区首地址'],
+  recvbuf:['recvbuf','void *','OUT','接收缓冲区首地址']
+};
+function S(keys){ return keys; }
+
+var GROUPS = [
+  {id:'p2p', num:'壹', name:'点对点通信', en:'Point-to-Point',
+   desc:'两个进程之间一次有方向的传递。所有集合通信在底层都由它们拼出来。'},
+  {id:'persist', num:'贰', name:'持久通信', en:'Persistent',
+   desc:'把请求对象做成可反复启动的模子，省掉每次调用的初始化开销。'},
+  {id:'o2m', num:'叁', name:'一对多', en:'One to Many',
+   desc:'一个根进程把数据铺开给所有人，或切成片分给各人。'},
+  {id:'m2o', num:'肆', name:'多对一', en:'Many to One',
+   desc:'各进程把结果交给根进程，聚合成一份或先做归约再落盘。'},
+  {id:'m2m', num:'伍', name:'多对多', en:'Many to Many',
+   desc:'人人有份的全量交换，是并行算法里最贵的通信形态。'},
+  {id:'misc', num:'陆', name:'其它', en:'Synchronization',
+   desc:'不属于数据传递，只负责让流程对齐。'}
+];
+
+/* 模型：timeline / pair / request / gate / fanout / fanin / mesh / layout */
+var FUNCS = {
+
+/* ---------- 一、点对点 ---------- */
+MPI_Send:{
+  g:'p2p', model:'timeline', tl:'std',
+  sig:'int MPI_Send(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm})',
+  params:S(['sbuf','count','datatype','dest','tag','comm']),
+  tags:['阻塞','标准模式'],
+  oneline:'标准模式发送，返回时缓冲区可复用，但不代表对方已收到。',
+  sem:['把 count 个 datatype 元素打包成一条消息，投递给通信域里编号为 dest 的进程，标签为 tag。',
+       '所谓“标准”，是把选择权交给实现：小消息通常直接拷进内部缓冲立即返回，大消息会挂起，直到对方发起匹配的接收。',
+       '返回只保证 buf 这一段内存可以改写；消息是否已被对方取走，需要另一次确认。'],
+  pit:['把返回当成送达回执。要确认对方已开始接收，用 MPI_Ssend。',
+       'count 是元素个数，不是字节数；类型写错会整段错位。']
+},
+MPI_Isend:{
+  g:'p2p', model:'timeline', tl:'nonblock',
+  sig:'int MPI_Isend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['sbuf','count','datatype','dest','tag','comm','req']),
+  tags:['非阻塞','标准模式'],
+  oneline:'发起后立即返回一个请求句柄，发送在后台继续。',
+  sem:['调用立刻返回，把发送进度交给 request 保管，进程可以继续做别的事。',
+       '返回时 buf 仍被占用，改写它会让消息内容被中途篡改，必须等 MPI_Wait 或 MPI_Test 确认完成。',
+       '这是把通信和计算重叠起来的基本手段：先发出去，再算局部任务，最后统一收口。'],
+  pit:['不 Wait 就复用缓冲区，是并行程序里最常见的静默错误。',
+       'request 用完要 Wait 或 Request_free，否则句柄泄漏。']
+},
+MPI_Bsend:{
+  g:'p2p', model:'timeline', tl:'buf',
+  sig:'int MPI_Bsend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm})',
+  params:S(['sbuf','count','datatype','dest','tag','comm']),
+  tags:['阻塞','缓冲模式'],
+  oneline:'先拷进用户预留的缓冲区再返回，不必等对方。',
+  sem:['要求事先用 MPI_Buffer_attach 挂一块用户缓冲；发送时数据拷进去，调用即可返回。',
+       '适合对方接收时机不确定、又不想让发送方卡住的场景。',
+       '缓冲区是有限资源，写满之后 MPIBsend 会阻塞甚至报错。'],
+  pit:['缓冲大小要算上打包开销，官方口径是数据长度加 MPI_BSEND_OVERHEAD。',
+       '忘记 Buffer_attach 直接调用，行为未定义。']
+},
+MPI_Ibsend:{
+  g:'p2p', model:'timeline', tl:'ibuf',
+  sig:'int MPI_Ibsend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['sbuf','count','datatype','dest','tag','comm','req']),
+  tags:['非阻塞','缓冲模式'],
+  oneline:'缓冲 + 非阻塞，拷进缓冲后立刻拿到请求句柄。',
+  sem:['数据先落到用户缓冲，随即返回 request，后台再真正发出去。',
+       '相比 MPI_Isend，它把“缓冲区能不能复用”这件事也解决了：拷完就能改。',
+       '代价是内存与一次额外的拷贝。'],
+  pit:['同样需要 Buffer_attach，且缓冲不够时依旧会卡住。']
+},
+MPI_Ssend:{
+  g:'p2p', model:'timeline', tl:'sync',
+  sig:'int MPI_Ssend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm})',
+  params:S(['sbuf','count','datatype','dest','tag','comm']),
+  tags:['阻塞','同步模式'],
+  oneline:'同步发送：返回即代表对方已发起匹配的接收。',
+  sem:['消息不会先被偷偷缓冲，必须等到对方执行到匹配的 MPI_Recv 才返回。',
+       '因此它的返回是一个可信的同步点，常用来做“确认对方已就位”。',
+       '语义最强，代价也最大：双方任何一方迟到，另一方就干等。'],
+  pit:['双方都先 Ssend 再 Recv，必然死锁。',
+       '在需要重叠计算的循环里滥用，会把并行退化成串行。']
+},
+MPI_Issend:{
+  g:'p2p', model:'timeline', tl:'isync',
+  sig:'int MPI_Issend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['sbuf','count','datatype','dest','tag','comm','req']),
+  tags:['非阻塞','同步模式'],
+  oneline:'同步语义 + 非阻塞返回，用 Wait 去等那次“对方已就位”。',
+  sem:['立即返回 request，真正完成的条件仍是对方发起匹配接收。',
+       '可以在发起后继续算，最后用 MPI_Wait 收口，兼顾语义与重叠。'],
+  pit:['Wait 之前同样不能动 buf。']
+},
+MPI_Rsend:{
+  g:'p2p', model:'timeline', tl:'ready',
+  sig:'int MPI_Rsend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm})',
+  params:S(['sbuf','count','datatype','dest','tag','comm']),
+  tags:['阻塞','就绪模式'],
+  oneline:'就绪发送：前提是对方的接收已经挂起，可省掉一次握手。',
+  sem:['调用方声明“我知道对方已经在等了”，实现可以跳过握手直接投递。',
+       '只有在确定对方 Recv 已就绪时使用才安全，否则行为未定义。',
+       '典型用法是先用一条小消息同步，再整批 Rsend。'],
+  pit:['判断错就绪状态，轻则报错重则数据错乱。',
+       '调试期建议先用 Ssend 验证逻辑，再换 Rsend 提速。']
+},
+MPI_Irsend:{
+  g:'p2p', model:'timeline', tl:'iready',
+  sig:'int MPI_Irsend(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['sbuf','count','datatype','dest','tag','comm','req']),
+  tags:['非阻塞','就绪模式'],
+  oneline:'就绪模式下的非阻塞发送，风险与收益同时被放大。',
+  sem:['立即返回 request，投递仍要求对方已就绪。',
+       '适合在已经同步过的流水线里连续推送数据块。'],
+  pit:['一旦就绪前提被打破，错误往往延迟暴露，很难定位。']
+},
+MPI_Recv:{
+  g:'p2p', model:'timeline', tl:'recv',
+  sig:'int MPI_Recv(void *{buf}, int {count}, MPI_Datatype {datatype}, int {source}, int {tag}, MPI_Comm {comm}, MPI_Status *{status})',
+  params:S(['rbuf','count','datatype','source','tag','comm','status']),
+  tags:['阻塞','接收'],
+  oneline:'阻塞到匹配消息到达，把数据拷进缓冲。',
+  sem:['在通信域里等待一条来源为 source、标签为 tag 的消息，匹配上才把内容拷进 buf。',
+       'count 是能接收的上限；真正的长度要从 status 里用 MPI_Get_count 读出来。',
+       'source 与 tag 都可以用 MPI_ANY_SOURCE、MPI_ANY_TAG 放宽条件。'],
+  pit:['count 小于实际长度会截断并报 MPI_ERR_TRUNCATE。',
+       '用 ANY_SOURCE 之后不看 status，就无从知道数据是谁发的。']
+},
+MPI_Irecv:{
+  g:'p2p', model:'timeline', tl:'irecv',
+  sig:'int MPI_Irecv(void *{buf}, int {count}, MPI_Datatype {datatype}, int {source}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['rbuf','count','datatype','source','tag','comm','status']),
+  tags:['非阻塞','接收'],
+  oneline:'先挂起接收意图，再回头做别的事。',
+  sem:['立即返回 request，接收在后台等待匹配消息。',
+       '必须 Wait 或 Test 成功之后才能读 buf，否则拿到的是半截数据。',
+       '常与 Isend 成对出现，构成通信与计算的重叠结构。'],
+  pit:['把 request 当作“已完成”直接读缓冲。']
+},
+MPI_Probe:{
+  g:'p2p', model:'pair', pair:'probe',
+  sig:'int MPI_Probe(int {source}, int {tag}, MPI_Comm {comm}, MPI_Status *{status})',
+  params:S(['source','tag','comm','status']),
+  tags:['阻塞','探测'],
+  oneline:'只看不取：探明下一条消息的来源、标签和长度。',
+  sem:['阻塞到有一条匹配消息到达，但不把它取走，只把元信息写进 status。',
+       '有了长度才能决定分配多大的接收缓冲，这是变长消息的标准做法。',
+       '探测之后仍需一次 MPI_Recv 把内容真正取走。'],
+  pit:['探测和接收之间如果有多线程介入，可能取到另一条消息。']
+},
+MPI_Iprobe:{
+  g:'p2p', model:'pair', pair:'iprobe',
+  sig:'int MPI_Iprobe(int {source}, int {tag}, MPI_Comm {comm}, int *{flag}, MPI_Status *{status})',
+  params:S(['source','tag','comm','flag','status']),
+  tags:['非阻塞','探测'],
+  oneline:'问一句“有没有”，立刻回答有或没有。',
+  sem:['不阻塞，flag 返回 1 表示有匹配消息，此时 status 才有效。',
+       '适合在计算循环里周期性检查，实现动态负载均衡或中断响应。'],
+  pit:['flag 为 0 时不要读 status，内容是未定义的。']
+},
+MPI_Wait:{
+  g:'p2p', model:'request', st:'wait',
+  sig:'int MPI_Wait(MPI_Request *{request}, MPI_Status *{status})',
+  params:S(['reqin','status']),
+  tags:['阻塞','请求管理'],
+  oneline:'等到这个请求真正完成，并把它释放掉。',
+  sem:['阻塞直到 request 对应的操作完成；完成之后 request 被置为 MPI_REQUEST_NULL。',
+       '对发送来说，返回意味着 buf 可以改写；对接收来说，意味着 buf 里已是完整数据。',
+       'status 可以传 MPI_STATUS_IGNORE 表示不关心细节。'],
+  pit:['对已经为 NULL 的请求调用会直接报错。',
+       '一次 Wait 只收一个请求，循环里成批发起就要成批收。']
+},
+MPI_Test:{
+  g:'p2p', model:'request', st:'test',
+  sig:'int MPI_Test(MPI_Request *{request}, int *{flag}, MPI_Status *{status})',
+  params:S(['reqin','flag','status']),
+  tags:['非阻塞','请求管理'],
+  oneline:'只问一句完成没有，不等。',
+  sem:['立即返回，flag 为 1 时表示已完成，同时请求被释放。',
+       '适合“算一会儿、查一下”的轮询结构。'],
+  pit:['紧循环里空转 Test 会吃满 CPU，中间要夹真实计算或退让。']
+},
+MPI_Waitall:{
+  g:'p2p', model:'request', st:'waitall',
+  sig:'int MPI_Waitall(int {count}, MPI_Request {reqs}[], MPI_Status {stats}[])',
+  params:S(['count','reqs','stats']),
+  tags:['阻塞','批量'],
+  oneline:'把一批请求一次性等齐，最常用的收口方式。',
+  sem:['阻塞到数组里所有请求都完成，逐个释放。',
+       '只要有一个出错，整体返回错误码；用 MPI_ERR_IN_STATUS 可以逐条查。',
+       '相比循环 Wait，它的等待更紧凑，也更容易被实现优化。'],
+  pit:['数组里混入 NULL 是允许的，但混入未初始化的句柄会崩。']
+},
+MPI_Testall:{
+  g:'p2p', model:'request', st:'testall',
+  sig:'int MPI_Testall(int {count}, MPI_Request {reqs}[], int *{flag}, MPI_Status {stats}[])',
+  params:S(['count','reqs','flag','stats']),
+  tags:['非阻塞','批量'],
+  oneline:'全部完成才返回 1，否则一个都不动。',
+  sem:['它是“全有或全无”的语义：只要还有没完成的，flag 就是 0，请求也不会被释放。',
+       '适合批量发起后、整段计算结束再统一检一次。'],
+  pit:['flag 为 0 时请求仍然有效，不能提前丢弃数组。']
+},
+MPI_Waitany:{
+  g:'p2p', model:'request', st:'waitany',
+  sig:'int MPI_Waitany(int {count}, MPI_Request {reqs}[], int *{index}, MPI_Status *{status})',
+  params:S(['count','reqs','index','status']),
+  tags:['阻塞','任意一个'],
+  oneline:'谁先完成就收谁，返回它的下标。',
+  sem:['阻塞到任意一个请求完成，index 指出是哪一个，该位置被置为 NULL。',
+       '典型用法是流水线：不断 Waitany 取回已完成的结果，再补发新的任务。',
+       '当数组全为 NULL 时立即返回，index 为 MPI_UNDEFINED。'],
+  pit:['拿到 index 后要立刻补新请求，否则流水线会断流。']
+},
+MPI_Testany:{
+  g:'p2p', model:'request', st:'testany',
+  sig:'int MPI_Testany(int {count}, MPI_Request {reqs}[], int *{index}, int *{flag}, MPI_Status *{status})',
+  params:S(['count','reqs','index','flag','status']),
+  tags:['非阻塞','任意一个'],
+  oneline:'非阻塞版 Waitany，没有完成就返回 flag=0。',
+  sem:['有一个完成就返回它并置 flag 为 1，都没有则 flag 为 0。',
+       '适合主循环里不打扰节奏地收结果。'],
+  pit:['flag 为 0 时 index 无意义。']
+},
+MPI_Waitsome:{
+  g:'p2p', model:'request', st:'waitsome',
+  sig:'int MPI_Waitsome(int {count}, MPI_Request {reqs}[], int *{outcount}, int {indices}[], MPI_Status {stats}[])',
+  params:S(['count','reqs','outcount','indices','stats']),
+  tags:['阻塞','批量'],
+  oneline:'至少完成一个，把这一批已完成的都交给你。',
+  sem:['阻塞到至少一个完成，outcount 给出个数，indices 给出各自下标。',
+       '比 Waitany 少一次系统调用级别的往返，适合一次收多个的场景。',
+       'outcount 为 MPI_UNDEFINED 表示数组里已没有有效请求。'],
+  pit:['只看第一个下标就处理，会漏掉同批完成的其他结果。']
+},
+MPI_Testsome:{
+  g:'p2p', model:'request', st:'testsome',
+  sig:'int MPI_Testsome(int {count}, MPI_Request {reqs}[], int *{outcount}, int {indices}[], MPI_Status {stats}[])',
+  params:S(['count','reqs','outcount','indices','stats']),
+  tags:['非阻塞','批量'],
+  oneline:'非阻塞版 Waitsome，可能一个都没完成。',
+  sem:['立即返回，outcount 为 0 表示暂时没有完成的。',
+       '和 Waitsome 配合，可以在“有活就收、没活就等”之间切换。'],
+  pit:['把 outcount 为 0 当成出错。']
+},
+MPI_Request_free:{
+  g:'p2p', model:'request', st:'free',
+  sig:'int MPI_Request_free(MPI_Request *{request})',
+  params:S(['reqin']),
+  tags:['请求管理'],
+  oneline:'把句柄交还给系统，操作继续在后台跑。',
+  sem:['释放请求对象本身，但对应的通信并不会被取消，仍会完成。',
+       '此后无法再 Wait 或查询，适合“发出去就不管了”的消息。',
+       '接收方向的请求被这样释放后，缓冲区什么时候可用就没有保证。'],
+  pit:['误以为 free 等于 cancel，结果数据还在写缓冲区。']
+},
+MPI_Cancel:{
+  g:'p2p', model:'request', st:'cancel',
+  sig:'int MPI_Cancel(MPI_Request *{request})',
+  params:S(['reqin']),
+  tags:['取消'],
+  oneline:'申请取消一个未完成的请求，但不保证成功。',
+  sem:['对尚未匹配的接收通常能取消成功；对已经发出的发送只是“尽量”。',
+       '取消之后必须再用 Wait 或 Test 把这个请求收尾，请求才会真正释放。',
+       '是否取消成功要问 MPI_Test_cancelled。'],
+  pit:['以为 Cancel 一返回就干净了，留下悬挂的请求和半截数据。',
+       '对集合通信的请求调用 Cancel 是非法的。']
+},
+MPI_Test_cancelled:{
+  g:'p2p', model:'request', st:'cancelled',
+  sig:'int MPI_Test_cancelled(const MPI_Status *{status}, int *{flag})',
+  params:S(['status','flag']),
+  tags:['取消'],
+  oneline:'查一下这条请求是不是真的被取消掉了。',
+  sem:['读取 status 里的取消标记，flag 为 1 表示确实被取消，数据没有被传输。',
+       '通常紧跟在 Cancel 加 Wait 之后使用。'],
+  pit:['status 必须来自同一个请求，传错对象会得到无意义的结果。']
+},
+
+/* ---------- 二、持久通信 ---------- */
+MPI_Send_init:{
+  g:'persist', model:'request', st:'init',
+  sig:'int MPI_Send_init(const void *{buf}, int {count}, MPI_Datatype {datatype}, int {dest}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['sbuf','count','datatype','dest','tag','comm','req']),
+  tags:['持久','发送'],
+  oneline:'把所有参数固化成一张模子，之后反复启动。',
+  sem:['调用本身不发送任何数据，只是创建一个持久请求，参数被记住。',
+       '之后每次 MPI_Start 就相当于重发一次，省掉参数校验与句柄初始化的开销。',
+       '在成千上万次同构消息的循环里，这个开销相当可观。'],
+  pit:['创建后不 Start 是不会发出去的。',
+       '请求不用了要 Request_free，不能靠 Wait 释放。']
+},
+MPI_Recv_init:{
+  g:'persist', model:'request', st:'init',
+  sig:'int MPI_Recv_init(void *{buf}, int {count}, MPI_Datatype {datatype}, int {source}, int {tag}, MPI_Comm {comm}, MPI_Request *{request})',
+  params:S(['rbuf','count','datatype','source','tag','comm','req']),
+  tags:['持久','接收'],
+  oneline:'接收侧的持久模子，配合同步的发送使用。',
+  sem:['固定缓冲与匹配条件，之后每次 Start 开启一轮接收。',
+       '必须等这一轮 Wait 完成，才能再次 Start。'],
+  pit:['上一轮没 Wait 完就 Start，语义未定义。']
+},
+MPI_Start:{
+  g:'persist', model:'request', st:'start',
+  sig:'int MPI_Start(MPI_Request *{request})',
+  params:S(['reqin']),
+  tags:['持久','启动'],
+  oneline:'扣一次扳机，让持久请求真正开始工作。',
+  sem:['把持久请求置为活动状态，效果等价于用同样参数调一次非阻塞操作。',
+       '启动后照常用 Wait 或 Test 等它完成。'],
+  pit:['对普通（非持久）请求调用 Start 是非法的。']
+},
+MPI_Startall:{
+  g:'persist', model:'request', st:'startall',
+  sig:'int MPI_Startall(int {count}, MPI_Request {reqs}[])',
+  params:S(['count','reqs']),
+  tags:['持久','批量'],
+  oneline:'一次扣动一排扳机。',
+  sem:['等价于对数组里每个持久请求各调一次 Start，但实现可以合并开销。',
+       '常与 Waitall 搭配，构成“固定拓扑、反复通信”的骨架。'],
+  pit:['数组里混入非持久请求会报错。']
+},
+
+/* ---------- 三、一对多 ---------- */
+MPI_Bcast:{
+  g:'o2m', model:'fanout', fo:'bcast',
+  sig:'int MPI_Bcast(void *{buf}, int {count}, MPI_Datatype {datatype}, int {root}, MPI_Comm {comm})',
+  params:S(['rbufio','count','datatype','root','comm']),
+  tags:['集合','广播'],
+  oneline:'根进程的一份数据，复制给域内所有进程（含自己）。',
+  sem:['root 上 buf 是输入，其余进程上 buf 是输出，长度必须事先约定好。',
+       '实现通常是树形或递归加倍，并非根节点逐个发，所以耗时接近对数增长。',
+       '所有进程都必须调用，参数里除了 buf 内容外需一致。'],
+  pit:['非根进程忘记给 buf 分配空间。',
+       '只有部分进程调用，整个通信域会卡死。']
+},
+MPI_Scatter:{
+  g:'o2m', model:'fanout', fo:'scatter',
+  sig:'int MPI_Scatter(const void *{sendbuf}, int {sendcount}, MPI_Datatype {sendtype}, void *{recvbuf}, int {recvcount}, MPI_Datatype {recvtype}, int {root}, MPI_Comm {comm})',
+  params:S(['sendbuf','scount','sdatatype','recvbuf','rcount','rdatatype','root','comm']),
+  tags:['集合','发散'],
+  oneline:'把根上的一整块按顺序切成等份，第 i 份给进程 i。',
+  sem:['根进程的 sendbuf 被切成 comm_size 份，每份 sendcount 个元素。',
+       '每个进程（包括根）从自己的 recvbuf 拿到属于自己 rank 的那一份。',
+       '切分是连续的，不重叠。'],
+  pit:['sendcount 是“每份”的长度，不是总长度。',
+       '根进程的 recvbuf 也要准备好，它同样接收一份。']
+},
+MPI_Scatterv:{
+  g:'o2m', model:'layout', lo:'scatterv',
+  sig:'int MPI_Scatterv(const void *{sendbuf}, const int {scounts}[], const int {sdispls}[], MPI_Datatype {sendtype}, void *{recvbuf}, int {recvcount}, MPI_Datatype {recvtype}, int {root}, MPI_Comm {comm})',
+  params:S(['sendbuf','scounts','sdispls','sdatatype','recvbuf','rcount','rdatatype','root','comm']),
+  tags:['集合','变长'],
+  oneline:'每份长度不等时用它，用两个数组描述“从哪切、切多长”。',
+  sem:['sendcounts[i] 是给进程 i 的元素个数，senddispls[i] 是它在 sendbuf 里的起始偏移。',
+       '偏移以元素为单位，不是字节，这一点和很多库函数不同。',
+       '接收端仍只关心自己那一份的长度 recvcount。'],
+  pit:['偏移算成字节，数据整体错位却不报错。',
+       'sendcounts 之和超过缓冲区，越界读。']
+},
+
+/* ---------- 四、多对一 ---------- */
+MPI_Gather:{
+  g:'m2o', model:'fanin', fi:'gather',
+  sig:'int MPI_Gather(const void *{sendbuf}, int {sendcount}, MPI_Datatype {sendtype}, void *{recvbuf}, int {recvcount}, MPI_Datatype {recvtype}, int {root}, MPI_Comm {comm})',
+  params:S(['sendbuf','scount','sdatatype','recvbuf','rcount','rdatatype','root','comm']),
+  tags:['集合','汇聚'],
+  oneline:'各进程交出一份，按 rank 顺序拼在根进程的缓冲里。',
+  sem:['根进程的 recvbuf 需要能装下 comm_size × recvcount 个元素。',
+       '第 i 段固定对应进程 i，顺序由 rank 决定，不看谁先到。',
+       '非根进程的 recvbuf 被忽略，可以传 NULL。'],
+  pit:['根上只分配了一份的长度，写越界。',
+       '误以为到达顺序会影响拼接顺序。']
+},
+MPI_Gatherv:{
+  g:'m2o', model:'layout', lo:'gatherv',
+  sig:'int MPI_Gatherv(const void *{sendbuf}, int {sendcount}, MPI_Datatype {sendtype}, void *{recvbuf}, const int {recvcounts}[], const int {displs}[], MPI_Datatype {recvtype}, int {root}, MPI_Comm {comm})',
+  params:S(['sendbuf','scount','sdatatype','recvbuf','rcounts','displs','rdatatype','root','comm']),
+  tags:['集合','变长'],
+  oneline:'各进程交出的量不等时用它，根上按 recvcounts 与 displs 拼装。',
+  sem:['recvcounts[i] 是进程 i 交出多少，displs[i] 是它拼在根缓冲的哪个位置。',
+       '通常先做一次 Allgather 把各人的长度汇总，再据此算偏移。'],
+  pit:['displs 不单调递增也能跑，但会让数据交错，事后极难查。']
+},
+MPI_Reduce:{
+  g:'m2o', model:'fanin', fi:'reduce',
+  sig:'int MPI_Reduce(const void *{sendbuf}, void *{recvbuf}, int {count}, MPI_Datatype {datatype}, MPI_Op {op}, int {root}, MPI_Comm {comm})',
+  params:S(['sendbuf','recvbuf','count','datatype','op','root','comm']),
+  tags:['集合','归约'],
+  oneline:'各进程的数组按同一个算子合成一份，落在根上。',
+  sem:['逐元素做 op 运算，结果的第 k 个元素是所有进程第 k 个元素的归约。',
+       '实现通常是树形归约，深度为对数级，比根节点收齐再算快得多。',
+       '要求 op 满足结合律，浮点加法因此结果可能与串行有微小差异。'],
+  pit:['sendbuf 与 recvbuf 在根上可以是同一块（MPI_IN_PLACE），但非根上不能这么写。',
+       '自定义算子必须可交换，否则树形归约的顺序会改变结果。']
+},
+
+/* ---------- 五、多对多 ---------- */
+MPI_Allgather:{
+  g:'m2m', model:'mesh', me:'allgather',
+  sig:'int MPI_Allgather(const void *{sendbuf}, int {sendcount}, MPI_Datatype {sendtype}, void *{recvbuf}, int {recvcount}, MPI_Datatype {recvtype}, MPI_Comm {comm})',
+  params:S(['sendbuf','scount','sdatatype','recvbuf','rcount','rdatatype','comm']),
+  tags:['集合','全汇聚'],
+  oneline:'各交一份，人人都拿到全量，等于 Gather 再加一次 Bcast。',
+  sem:['recvbuf 在每个人那里都是 comm_size 份，第 i 份来自进程 i。',
+       '实现常用 recursive doubling，在 log 步内让所有人拼齐。',
+       '比“Gather 到根再 Bcast”少一次往返，是首选写法。'],
+  pit:['recvbuf 只开了一份大小，越界。']
+},
+MPI_Allgatherv:{
+  g:'m2m', model:'layout', lo:'allgatherv',
+  sig:'int MPI_Allgatherv(const void *{sendbuf}, int {sendcount}, MPI_Datatype {sendtype}, void *{recvbuf}, const int {recvcounts}[], const int {displs}[], MPI_Datatype {recvtype}, MPI_Comm {comm})',
+  params:S(['sendbuf','scount','sdatatype','recvbuf','rcounts','displs','rdatatype','comm']),
+  tags:['集合','变长'],
+  oneline:'变长的全汇聚，人人拿到一份按偏移拼好的完整数据。',
+  sem:['每人都要提供同样的 recvcounts 与 displs，描述最终拼接的形状。',
+       '常用于稀疏结构、非均匀网格的邻接表同步。'],
+  pit:['各进程算出的 displs 不一致，各人手里的副本就各不相同。']
+},
+MPI_Alltoall:{
+  g:'m2m', model:'mesh', me:'alltoall',
+  sig:'int MPI_Alltoall(const void *{sendbuf}, int {sendcount}, MPI_Datatype {sendtype}, void *{recvbuf}, int {recvcount}, MPI_Datatype {recvtype}, MPI_Comm {comm})',
+  params:S(['sendbuf','scount','sdatatype','recvbuf','rcount','rdatatype','comm']),
+  tags:['集合','全交换'],
+  oneline:'每个人都给每个人发一份，是一次彻底的数据换手。',
+  sem:['sendbuf 里第 j 段发给进程 j，recvbuf 里第 i 段来自进程 i。',
+       '通信量随进程数平方增长，是并行程序里最容易变成瓶颈的原语。',
+       '矩阵转置、全连接图广播都靠它实现。'],
+  pit:['规模上去之后先考虑能否用 Alltoallv 或稀疏方案替代。',
+       '把 sendcount 当成总长度写。']
+},
+MPI_Alltoallv:{
+  g:'m2m', model:'layout', lo:'alltoallv',
+  sig:'int MPI_Alltoallv(const void *{sendbuf}, const int {scounts}[], const int {sdispls}[], MPI_Datatype {sendtype}, void *{recvbuf}, const int {rcounts}[], const int {rdispls}[], MPI_Datatype {recvtype}, MPI_Comm {comm})',
+  params:S(['sendbuf','scounts','sdispls','sdatatype','recvbuf','rcounts','rdispls','rdatatype','comm']),
+  tags:['集合','变长'],
+  oneline:'变长的全交换，四组数组描述每对进程之间交换多少、放在哪。',
+  sem:['发送侧有两个数组，接收侧有两个数组，都用元素为单位。',
+       '适合不规则问题：每个进程要发给别人的量本来就不一样。',
+       '数组本身通常要先通过一次 Alltoall 交换得到。'],
+  pit:['四组数组长度都必须是 comm_size。',
+       '偏移重叠会导致同一段数据被写两次。']
+},
+MPI_Allreduce:{
+  g:'m2m', model:'mesh', me:'allreduce',
+  sig:'int MPI_Allreduce(const void *{sendbuf}, void *{recvbuf}, int {count}, MPI_Datatype {datatype}, MPI_Op {op}, MPI_Comm {comm})',
+  params:S(['sendbuf','recvbuf','count','datatype','op','comm']),
+  tags:['集合','归约'],
+  oneline:'归约之后，结果发给所有人，等价 Reduce 加 Bcast。',
+  sem:['每个人最终都拿到同一份归约结果，省掉一次单独的广播。',
+       '实现常用 Rabenseifner 的 reduce-scatter 加 allgather，比朴素两段式快。',
+       '全局求和、求最大值、算总残差都靠它。'],
+  pit:['在紧循环里用小消息频繁 Allreduce，延迟会吃掉并行收益。']
+},
+MPI_Reduce_scatter:{
+  g:'m2m', model:'mesh', me:'reduce_scatter',
+  sig:'int MPI_Reduce_scatter(const void *{sendbuf}, void *{recvbuf}, const int {recvcounts}[], MPI_Datatype {datatype}, MPI_Op {op}, MPI_Comm {comm})',
+  params:S(['sendbuf','recvbuf','rcounts','datatype','op','comm']),
+  tags:['集合','归约'],
+  oneline:'先整体归约，再把结果切成段，各人只留自己那段。',
+  sem:['概念上是 Allreduce 之后每人不必要的部分扔掉，实现上直接省掉这些搬运。',
+       'recvcounts[i] 是进程 i 最终要保留的长度，总和等于归约结果的总长度。',
+       'Allreduce 的常用实现正是由它加 Allgatherv 拼成。'],
+  pit:['recvcounts 之和不等于输入长度时，结果无意义。']
+},
+MPI_Scan:{
+  g:'m2m', model:'mesh', me:'scan',
+  sig:'int MPI_Scan(const void *{sendbuf}, void *{recvbuf}, int {count}, MPI_Datatype {datatype}, MPI_Op {op}, MPI_Comm {comm})',
+  params:S(['sendbuf','recvbuf','count','datatype','op','comm']),
+  tags:['集合','前缀'],
+  oneline:'前缀归约：进程 i 拿到 0 到 i 的合并结果。',
+  sem:['与 Reduce 的区别是全称量词换成了前缀：每个人得到的是自己及之前所有人的归约。',
+       '计算前缀和、排名、累积分布都用它。',
+       'Exscan 是它的排他版本，不包含自己那一份。'],
+  pit:['把它当 Allreduce 用，会拿到只覆盖前一半进程的结果。']
+},
+
+/* ---------- 六、其它 ---------- */
+MPI_Barrier:{
+  g:'misc', model:'gate', gt:'barrier',
+  sig:'int MPI_Barrier(MPI_Comm {comm})',
+  params:S(['comm']),
+  tags:['同步点'],
+  oneline:'所有人到齐，才能一起往下走。',
+  sem:['每个进程到达后等待，直到域内所有进程都调用过，才一起返回。',
+       '它不传递数据，也不保证之前发出的消息已被取走，只对齐控制流。',
+       '用来分隔阶段、让计时更准、或在调试时放大竞态。'],
+  pit:['拿它当通信同步用，消息依旧可能还在路上。',
+       '在条件分支里只有部分进程调用，直接死锁。']
+}
+};
+
+var ORDER = ['MPI_Send','MPI_Isend','MPI_Bsend','MPI_Ibsend','MPI_Ssend','MPI_Issend','MPI_Rsend','MPI_Irsend','MPI_Recv','MPI_Irecv','MPI_Probe','MPI_Iprobe','MPI_Wait','MPI_Test','MPI_Waitall','MPI_Testall','MPI_Waitany','MPI_Testany','MPI_Waitsome','MPI_Testsome','MPI_Request_free','MPI_Cancel','MPI_Test_cancelled','MPI_Send_init','MPI_Recv_init','MPI_Start','MPI_Startall','MPI_Bcast','MPI_Scatter','MPI_Scatterv','MPI_Gather','MPI_Gatherv','MPI_Reduce','MPI_Allgather','MPI_Allgatherv','MPI_Alltoall','MPI_Alltoallv','MPI_Allreduce','MPI_Reduce_scatter','MPI_Scan','MPI_Barrier'];
+/* ===================== 工具 ===================== */
+function $(s,r){return (r||document).querySelector(s);}
+function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+function rm(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
+function dur(ms){return rm()?Math.min(ms,50):ms;}
+function shortName(n){return n.replace('MPI_','');}
+function pad(n){return (n<10?'0':'')+n;}
+function group(id){for(var i=0;i<GROUPS.length;i++){if(GROUPS[i].id===id)return GROUPS[i];}return GROUPS[0];}
+function byGroup(id){return ORDER.filter(function(n){return FUNCS[n].g===id;});}
+
+/* ===================== 路由 ===================== */
+var CN={home:'总览'};
+function parseHash(){
+  var h=(location.hash||'').replace(/^#/,'');
+  var p=h.split('/').filter(Boolean);
+  if(p[0]==='g'&&group(p[1]))return {kind:'group',id:p[1]};
+  if(p[0]==='f'&&FUNCS[p[1]])return {kind:'fn',name:p[1]};
+  if(p[0]==='t')return {kind:'topic',id:p[1]||'modes'};
+  return {kind:'home'};
+}
+function go(){ render(); }
+
+function paintCrumb(view){
+  var c=$('#crumb'), pg=$('#pager');
+  c.innerHTML=''; pg.innerHTML='';
+  if(view.kind==='home'){
+    c.innerHTML='<span class="seg on">41 个通信原语 · 八个动画模型</span>';
+    return;
+  }
+  if(view.kind==='topic'){
+    c.innerHTML='<a class="seg" href="#/">总览</a><span class="sep">/</span><span class="seg on">四种发送模式</span>';
+    return;
+  }
+  var g=group(view.kind==='group'?view.id:FUNCS[view.name].g);
+  c.innerHTML='<a class="seg" href="#/">总览</a><span class="sep">/</span>'+
+    '<a class="seg'+(view.kind==='group'?' on':'')+'" href="#/g/'+g.id+'">'+g.name+'</a>'+
+    (view.kind==='fn'?'<span class="sep">/</span><span class="seg on">'+esc(view.name)+'</span>':'');
+  if(view.kind==='fn'){
+    var list=byGroup(g.id), i=list.indexOf(view.name);
+    pg.innerHTML='<button class="pg" id="pprev" aria-label="上一个">←</button>'+
+      '<span class="idx">'+pad(i+1)+' / '+pad(list.length)+'</span>'+
+      '<button class="pg" id="pnext" aria-label="下一个">→</button>';
+    setTimeout(function(){
+      var a=$('#pprev'), b=$('#pnext');
+      if(a)a.disabled=i<=0; if(b)b.disabled=i>=list.length-1;
+      if(a)a.onclick=function(){location.hash='#/f/'+list[i-1];};
+      if(b)b.onclick=function(){location.hash='#/f/'+list[i+1];};
+    },0);
+  }
+}
+
+/* ===================== 视图 ===================== */
+function render(){
+  var view=parseHash(), app=$('#app');
+  var html = view.kind==='home'?homeHTML():
+             view.kind==='group'?groupHTML(view.id):
+             view.kind==='fn'?fnHTML(view.name):
+             topicHTML();
+  var scrollY = window.scrollY;
+  app.classList.add('leave');
+  setTimeout(function(){
+    app.innerHTML=html;
+    app.classList.remove('leave');
+    app.classList.add('enter');
+    $$('.st',app).forEach(function(el,i){el.style.animationDelay=(i*46)+'ms';});
+    window.scrollTo(0,0);
+    paintCrumb(view);
+    bind(app,view);
+    setTimeout(function(){app.classList.remove('enter');},900);
+  }, dur(150));
+}
+
+function homeHTML(){
+  var total=ORDER.length;
+  var gs=GROUPS.map(function(g,i){
+    var n=byGroup(g.id).length;
+    return '<a class="gcard st" href="#/g/'+g.id+'">'+
+      '<div class="top"><span class="seal">'+g.num+'</span>'+
+      '<span><h3>'+g.name+'</h3><span class="en">'+g.en+'</span></span></div>'+
+      '<p>'+g.desc+'</p>'+
+      '<span class="n">'+pad(n)+' 个函数</span></a>';
+  }).join('');
+  return '<div class="wrap">'+
+    '<section class="hero">'+
+      '<div class="kicker st">MPI 通信原语 · 可交互解析</div>'+
+      '<h1 class="st">从一次 Send，<br>到全局归约。</h1>'+
+      '<p class="lede st">四十一张函数卡，每一个都能单步看清楚：数据从哪块内存出发，经过谁的缓冲，什么时候才真正交到对方手里。</p>'+
+      '<div class="meta st"><span>函数 <b>'+total+'</b></span><span>分组 <b>06</b></span><span>动画模型 <b>08</b></span></div>'+
+    '</section>'+
+    '<div class="rule st"></div>'+
+    '<div class="grid-groups">'+gs+'</div>'+
+    '<div class="rule st"></div>'+
+    '<section class="st" style="padding-bottom:64px">'+
+      '<div class="sec-h"><span class="ln"></span><h3>怎么读</h3></div>'+
+      '<p style="max-width:620px;color:var(--ink2);font-size:14px">'+
+      '每张卡自上而下是同一条线索：签名告诉你参数顺序，表格说明每个参数的方向与含义，舞台把语义演一遍，'+
+      '最后两条写的是别人踩过的坑。点签名里的参数名，表格对应那一行会亮起来。'+
+      '</p>'+
+      '<p style="margin-top:16px"><a class="btn" style="padding-left:0;color:var(--accent)" href="#/t/modes">先看四种发送模式的区别 →</a></p>'+
+    '</section>'+
+  '</div>';
+}
+
+function groupHTML(id){
+  var g=group(id), list=byGroup(id);
+  var rows=list.map(function(n,i){
+    var f=FUNCS[n];
+    var tags=f.tags.map(function(t){return '<span class="tag'+(t==='非阻塞'||t==='同步'||t==='就绪'||t==='缓冲'?' k':'')+'">'+t+'</span>';}).join('');
+    return '<a class="frow st" href="#/f/'+n+'">'+
+      '<span class="fname">'+n+'</span>'+
+      '<span class="fdesc">'+f.oneline+'</span>'+
+      '<span class="tags">'+tags+'</span></a>';
+  }).join('');
+  return '<div class="wrap">'+
+    '<div class="ghead st"><span class="seal">'+g.num+'</span>'+
+      '<span><h2>'+g.name+'</h2><span class="en">'+g.en+'</span></span>'+
+      '<span class="desc">'+g.desc+'</span></div>'+
+    '<div class="flist">'+rows+'</div>'+
+  '</div>';
+}
+
+function sigHTML(name){
+  var f=FUNCS[name], s=f.sig;
+  s=esc(s);
+  s=s.replace(/\{(\w+)\}/g,function(_,k){return '<span class="p" data-p="'+k+'">'+k+'</span>';});
+  s=s.replace(/^(int|void)\s/,function(m){return '<span class="fn">'+m.trim()+'</span> ';});
+  s=s.replace(/(MPI_\w+)\s*\(/,function(m,n){return '<span class="fn">'+n+'</span>(';});
+  return s;
+}
+
+function fnHTML(name){
+  var f=FUNCS[name], g=group(f.g);
+  var sibs=byGroup(f.g);
+  var side=sibs.map(function(n){
+    return '<a href="#/f/'+n+'" class="'+(n===name?'on':'')+'">'+shortName(n)+'</a>';
+  }).join('');
+  var prm=f.params.map(function(k){
+    var p=PD[k];
+    return '<tr data-p="'+k+'"><td class="nm">'+p[0]+'</td><td class="ty">'+esc(p[1])+'</td>'+
+      '<td class="dir '+p[2].replace('/','')+'">'+p[2]+'</td><td class="hm">'+p[3]+'</td></tr>';
+  }).join('');
+  var sem=f.sem.map(function(t,i){return '<li><i>'+pad(i+1)+'</i><span>'+esc(t)+'</span></li>';}).join('');
+  var pit=f.pit.map(function(t){return '<li><span class="d"></span><span>'+esc(t)+'</span></li>';}).join('');
+  var tags=f.tags.map(function(t){return '<span class="tag">'+t+'</span>';}).join('');
+
+  return '<div class="wrap">'+
+    '<div class="fn-head st">'+
+      '<div class="fn-top">'+tags+'<span class="tag" style="opacity:.6">· '+g.name+'</span></div>'+
+      '<h2>'+name+'</h2>'+
+      '<p class="lede">'+esc(f.oneline)+'</p>'+
+    '</div>'+
+    '<div class="cols">'+
+      '<div class="main">'+
+        '<div class="sig st" id="sig">'+sigHTML(name)+'</div>'+
+        '<div class="sec st"><div class="sec-h"><span class="ln"></span><h3>参数</h3></div>'+
+          '<table class="ptable"><tbody>'+prm+'</tbody></table></div>'+
+        '<div class="sec st"><div class="sec-h"><span class="ln"></span><h3>语义</h3></div>'+
+          '<div class="stage" id="stage"></div></div>'+
+        '<div class="sec st"><div class="sec-h"><span class="ln"></span><h3>它到底做了什么</h3></div>'+
+          '<ul class="sem">'+sem+'</ul></div>'+
+        '<div class="sec st"><div class="sec-h"><span class="ln"></span><h3>常见坑</h3></div>'+
+          '<ul class="pit">'+pit+'</ul></div>'+
+      '</div>'+
+      '<aside class="side st"><h4>同组</h4>'+side+'</aside>'+
+    '</div>'+
+  '</div>';
+}
+
+function topicHTML(){
+  var modes=[
+    ['标准','Standard','std','数据可能先被拷进内部缓冲立即返回，也可能因消息大而挂起。日常默认选择，行为最“随实现”。'],
+    ['缓冲','Buffered','buf','先拷进 MPI_Buffer_attach 挂上的用户缓冲区，随即返回。对方多久之后才收，都不影响你继续跑。'],
+    ['同步','Synchronous','sync','不缓冲，一直挂到对方执行到匹配的 Recv 才返回。返回即代表对方已就位。'],
+    ['就绪','Ready','ready','声明对方接收已挂起，跳过握手直接投递。前提判断错，行为未定义。']
+  ];
+  var cards=modes.map(function(m,i){
+    return '<div class="mcard st">'+
+      '<div class="en">'+m[1]+'</div>'+
+      '<h4>'+m[0]+'</h4>'+
+      '<div class="tl" style="margin-top:16px"><div class="lane"><span class="lname">返回时刻</span>'+
+        '<div class="track"><div class="bar" data-w="'+({std:52,buf:22,sync:86,ready:14})[m[2]]+'"></div></div></div></div>'+
+      '<p>'+m[3]+'</p></div>';
+  }).join('');
+  return '<div class="wrap">'+
+    '<div class="ghead st"><span class="seal">附</span><span><h2>四种发送模式</h2>'+
+      '<span class="en">Send Modes</span></span>'+
+      '<span class="desc">同一对进程、同一条消息，四种模式的区别只在“什么时候才算返回”。</span></div>'+
+    '<div class="modes">'+cards+'</div>'+
+    '<div class="rule"></div>'+
+    '<p class="st" style="color:var(--ink2);font-size:14px;max-width:660px;padding-bottom:64px">'+
+      '条形的长度表示调用从发起到返回所占的时间。标准与缓冲取决于实现与消息大小，同步最长，就绪最短。'+
+      '所有 MPI 的“发送”都遵守这条规律：返回早，语义就弱；语义强，等待就长。</p>'+
+  '</div>';
+}
+
+/* ===================== 绑定 ===================== */
+function bind(app,view){
+  if(view.kind==='fn'){
+    bindParams(app);
+    mountStage($('#stage'), view.name);
+    document.onkeydown=function(e){
+      var list=byGroup(FUNCS[view.name].g), i=list.indexOf(view.name);
+      if(e.key==='ArrowRight'&&i<list.length-1)location.hash='#/f/'+list[i+1];
+      if(e.key==='ArrowLeft'&&i>0)location.hash='#/f/'+list[i-1];
+      if(e.key==='Escape')location.hash='#/g/'+FUNCS[view.name].g;
+    };
+  }else{
+    document.onkeydown=null;
+  }
+  if(view.kind==='topic'){
+    setTimeout(function(){
+      $$('.mcard .bar').forEach(function(b,i){
+        setTimeout(function(){b.style.width=b.dataset.w+'%';}, 120+i*90);
+      });
+    },120);
+  }
+}
+
+function bindParams(app){
+  var last=null;
+  function hi(k,on){
+    $$('[data-p="'+k+'"]').forEach(function(el){
+      el.classList.toggle('hi',on);
+      if(el.tagName==='TR')el.classList.toggle('hi',on);
+    });
+  }
+  $$('[data-p]',app).forEach(function(el){
+    el.addEventListener('mouseenter',function(){
+      if(last&&last!==el.dataset.p)hi(last,false);
+      last=el.dataset.p; hi(last,true);
+    });
+    el.addEventListener('mouseleave',function(){hi(el.dataset.p,false); last=null;});
+  });
+}
+
+/* ===================== 舞台 ===================== */
+function procHTML(i,val){
+  return '<div class="proc" data-i="'+i+'"><span class="r">P'+(i===undefined?'':i)+'</span>'+
+    '<span class="v">'+(val===undefined?'rank '+i:val)+'</span></div>';
+}
+
+function mountStage(host,name){
+  var f=FUNCS[name];
+  var isTL=(f.model==='timeline');
+  host.innerHTML=
+    '<div class="stage-top"><span class="step-chip">00</span><span class="nar">'+esc(f.oneline)+'</span></div>'+
+    '<div class="cv"></div>'+
+    '<div class="ctrl">'+
+      '<button class="btn pri" data-a="play">播放</button>'+
+      '<button class="btn" data-a="step">单步</button>'+
+      '<button class="btn" data-a="reset">重播</button>'+
+      '<span class="sp"></span>'+
+      '<div class="segm" data-speed><button data-v="0.5">0.5×</button><button class="on" data-v="1">1×</button><button data-v="2">2×</button></div>'+
+      (isTL?'<div class="segm" data-mode>'+
+        '<button data-v="std">标准</button><button data-v="buf">缓冲</button>'+
+        '<button data-v="sync">同步</button><button data-v="ready">就绪</button></div>':'')+
+    '</div>';
+
+  var cv=$('.cv',host);
+  var state={speed:1, mode:tlMode(f.tl||'std')};
+  var built=null, i=0, busy=false, dead=false;
+
+  function nar(txt){
+    var n=$('.nar',host);
+    n.classList.add('fade');
+    setTimeout(function(){n.textContent=txt;n.classList.remove('fade');},110);
+  }
+  function chip(){
+    var c=$('.step-chip',host);
+    c.textContent=pad(i);
+    c.classList.remove('pulse'); void c.offsetWidth; c.classList.add('pulse');
+  }
+
+  function build(){
+    cv.innerHTML='';
+    i=0; chip();
+    built=MODELS[f.model](cv,f,state,{nar:nar,host:host});
+  }
+  function stop(){dead=true;}
+  host.__stop=stop;
+
+  async function forward(){
+    if(busy||dead)return; busy=true;
+    if(i>=built.steps.length){ build(); }
+    while(i<built.steps.length&&!dead){
+      var s=built.steps[i];
+      i++; chip();
+      if(s.nar)nar(s.nar);
+      await s.run(dur(560/state.speed));
+      await sleep(dur(160/state.speed));
+    }
+    busy=false;
+  }
+  async function one(){
+    if(busy||dead)return; busy=true;
+    if(i>=built.steps.length)build();
+    if(i<built.steps.length){
+      var s=built.steps[i]; i++; chip();
+      if(s.nar)nar(s.nar);
+      await s.run(dur(560/state.speed));
+    }
+    busy=false;
+  }
+  function reset(){
+    busy=false; build();
+    nar(f.oneline);
+  }
+
+  host.querySelector('[data-a="play"]').onclick=forward;
+  host.querySelector('[data-a="step"]').onclick=one;
+  host.querySelector('[data-a="reset"]').onclick=reset;
+  $$('[data-speed] button',host).forEach(function(b){
+    b.onclick=function(){
+      $$('[data-speed] button',host).forEach(function(x){x.classList.remove('on');});
+      b.classList.add('on'); state.speed=parseFloat(b.dataset.v);
+    };
+  });
+  var mseg=$('[data-mode]',host);
+  if(mseg){
+    $$('button',mseg).forEach(function(b){
+      if(b.dataset.v===state.mode)b.classList.add('on');
+      b.onclick=function(){
+        $$('button',mseg).forEach(function(x){x.classList.remove('on');});
+        b.classList.add('on'); state.mode=b.dataset.v;
+        build();
+        nar('切换到『'+b.textContent+'』模式，注意调用返回的时刻如何变化。');
+      };
+    });
+  }
+
+  build();
+}
+function tlMode(tl){
+  if(tl==='buf'||tl==='ibuf')return 'buf';
+  if(tl==='sync'||tl==='isync')return 'sync';
+  if(tl==='ready'||tl==='iready')return 'ready';
+  if(tl==='recv'||tl==='irecv')return 'recv';
+  return 'std';
+}
+
+/* ---------- 动画基元 ---------- */
+function center(el,host){
+  var a=el.getBoundingClientRect(), b=host.getBoundingClientRect();
+  return {x:a.left-b.left+a.width/2, y:a.top-b.top+a.height/2};
+}
+function fly(host,a,b,opt){
+  opt=opt||{};
+  var n=opt.n||3, d=dur(opt.dur||560), ca=center(a,host), cb=center(b,host), lbl=opt.label;
+  return new Promise(function(res){
+    for(var k=0;k<n;k++){
+      (function(k){
+        var p=document.createElement('div');
+        p.className='pkt'+(lbl?' txt':'');
+        if(lbl)p.textContent=lbl;
+        p.style.left=ca.x+'px'; p.style.top=ca.y+'px';
+        p.style.setProperty('--dur',d+'ms');
+        p.style.transitionDelay=(k*54)+'ms';
+        p.style.opacity=String(1-k*0.28);
+        host.appendChild(p);
+        requestAnimationFrame(function(){requestAnimationFrame(function(){
+          p.style.left=cb.x+'px'; p.style.top=cb.y+'px';
+        });});
+        setTimeout(function(){p.classList.add('arr');},d+k*54);
+        setTimeout(function(){if(p.parentNode)p.parentNode.removeChild(p);},d+k*54+420);
+      })(k);
+    }
+    setTimeout(res,d+(n-1)*54+40);
+  });
+}
+function P_(v){return 'padding:0 22px;position:relative';}
+
+/* ===================== 各模型 ===================== */
+var MODELS={};
+
+/* 时间轴 */
+MODELS.timeline=function(cv,f,state,ctx){
+  var tl=f.tl||'std';
+  var nb=['nonblock','ibuf','isync','iready','irecv'].indexOf(tl)>=0;
+  var isRecv=tl.indexOf('recv')>=0;
+  var holdMap={std:56,buf:18,sync:84,ready:10,recv:68};
+  var hold=holdMap[state.mode]||56;
+
+  cv.innerHTML='<div class="tl" style="width:100%;max-width:620px">'+
+    '<div class="lane"><span class="lname">'+esc(shortName(f.__nm||'MPI_Send'))+ '</span>'+
+      '<div class="track"><div class="bar s1"></div><div class="bar s2"></div><div class="bar s3"></div><div class="ret"></div></div></div>'+
+    '<div class="lane"><span class="lname">'+(isRecv?'对端 Send':'对端 Recv')+'</span>'+
+      '<div class="track"><div class="bar peer"></div></div></div>'+
+    '<div class="axis"><span></span><div class="tickrow"><span>t0 调用</span><span>数据离开缓冲</span><span>返回</span></div></div>'+
+  '</div>';
+
+  var s1=$('.s1',cv), s2=$('.s2',cv), s3=$('.s3',cv), peer=$('.peer',cv), ret=$('.ret',cv);
+
+  function w(el,p,d){ el.style.transitionDuration=dur(d||560)/state.speed+'ms'; el.style.width=p+'%'; }
+
+  var steps=[
+    {nar:'调用进入：参数压栈，校验通信域、目标与标签。',
+     run:function(d){ w(s1,12,d); return sleep(d); }},
+    {nar:{
+      std:'标准模式不做承诺：小消息往往直接拷进内部缓冲即可返回，大消息会挂起，直到对方发起匹配的接收。',
+      buf:'缓冲模式：数据先拷进 MPI_Buffer_attach 挂上的用户缓冲区，调用随即返回。',
+      sync:'同步模式：消息不被缓冲，调用一直挂起，直到对方执行到匹配的 MPI_Recv 才返回。',
+      ready:'就绪模式：实现假定对方接收已挂起，跳过握手直接投递，因此返回得最快。'
+     }[state.mode]||'数据开始离开用户缓冲区。',
+     run:function(d){ w(s2,hold,d*1.5); return sleep(d*1.5); }},
+    {nar:nb?'非阻塞：此刻拿到的只是一个请求句柄，缓冲区仍被占用，要 Wait/Test 之后才能改写。'
+            :'返回：缓冲区可以复用。但返回并不等于对方已经收到——语义强弱，取决于你选了哪种模式。',
+     run:function(d){ w(s3,8,d); ret.style.left=(12+hold)+'%'; ret.style.transitionDuration=dur(d)/state.speed+'ms'; ret.classList.add('show'); return sleep(d); }},
+    {nar:'对端执行匹配的接收，数据才真正落到它的缓冲区里。',
+     run:function(d){ peer.style.marginLeft='46%'; w(peer,34,d*1.2); return sleep(d*1.2); }}
+  ];
+  return {steps:steps};
+};
+
+/* 收发对（Probe） */
+MODELS.pair=function(cv,f,state,ctx){
+  var ip=(f.pair==='iprobe');
+  cv.innerHTML='<div style="display:flex;align-items:center;gap:140px;position:relative;padding:20px 0">'+
+    procHTML(0,'rank 0')+procHTML(1,'rank 1')+
+    '<div class="pkt txt" id="msg" style="left:0;top:0;position:absolute;opacity:1">tag 7 · 1024 int</div>'+
+    '<div id="st" style="position:absolute;left:50%;top:-6px;transform:translateX(-50%);font-family:var(--mono);font-size:10px;color:var(--ink3);opacity:0;transition:opacity .3s"></div>'+
+  '</div>';
+  var p0=$('.proc[data-i="0"]',cv), p1=$('.proc[data-i="1"]',cv), msg=$('#msg',cv), st=$('#st',cv);
+  var c0=centerMsg();
+  function centerMsg(){
+    var a=p0.getBoundingClientRect(), b=p1.getBoundingClientRect(), h=cv.getBoundingClientRect();
+    return {x:(a.right+b.left)/2-h.left, y:a.top-h.top+a.height/2};
+  }
+  msg.style.left=(centerMsg().x)+'px'; msg.style.top=(centerMsg().y)+'px';
+
+  var steps=[
+    {nar:'一条消息已经到达 rank 1 的接收队列，但还没有被取走。',
+     run:function(d){ p0.classList.add('on'); return sleep(d*0.6); }},
+    {nar:ip?'MPI_Iprobe 立即返回：flag=1 表示有匹配消息，此刻 status 才有效。'
+            :'MPI_Probe 只看不取：找到匹配的消息，把元信息写进 status，数据仍留在队列里。',
+     run:function(d){
+       p1.classList.add('on');
+       st.textContent=ip?'flag = 1':'status ← source/tag/count';
+       st.style.opacity='1';
+       msg.style.boxShadow='0 0 0 6px rgba(192,100,90,.12)';
+       return sleep(d);
+     }},
+    {nar:'读 status 得知长度，才能决定分配多大的接收缓冲——这是变长消息的标准做法。',
+     run:function(d){ st.style.opacity='1'; return sleep(d*0.8); }},
+    {nar:'随后一次 MPI_Recv 把内容真正取走，Probe 本身不搬数据。',
+     run:function(d){
+       msg.style.transitionDuration=dur(d)/state.speed+'ms';
+       msg.style.left=(center(p1,cv).x)+'px'; msg.style.top=(center(p1,cv).y)+'px';
+       msg.style.opacity='0';
+       return sleep(d*1.2);
+     }}
+  ];
+  return {steps:steps};
+};
+
+/* 请求对象状态机 */
+MODELS.request=function(cv,f,state,ctx){
+  var st=f.st||'wait';
+  var many=['waitall','testall','waitany','testany','waitsome','testsome','startall'].indexOf(st)>=0;
+  var n=many?3:1;
+  var chips='';
+  for(var k=0;k<n;k++)chips+='<div class="rq'+(st==='init'||st==='startall'?' dead':'')+'" data-k="'+k+'">'+
+      '<span class="qt">请求 '+(many?k:'')+'</span><span class="qv">'+(st==='init'||st==='startall'?'未启动':'active')+'</span></div>';
+  cv.innerHTML='<div style="display:flex;align-items:center;gap:28px;padding:12px 0">'+
+      '<div class="rq" style="width:72px;height:72px"><span class="qt">进程</span><span class="qv">计算中</span></div>'+
+      '<div style="display:flex;gap:10px">'+chips+'</div>'+
+      '<div class="rq" style="width:72px;height:72px"><span class="qt">缓冲区</span><span class="qv">'+(st==='free'||st==='cancel'?'可改写?':'占用中')+'</span></div>'+
+    '</div>';
+  var rqs=$$('.rq[data-k]',cv);
+  var bufRv=$$('.rq',cv).pop();
+  function bufTxt(t){ if(bufRv){ $('.qv',bufRv).textContent=t; } }
+
+  function set(k,cls,txt){
+    var el=rqs[k]; if(!el)return;
+    el.classList.remove('active','done','dead');
+    if(cls)el.classList.add(cls);
+    var v=$('.qv',el); if(txt)v.textContent=txt;
+  }
+
+  var steps=[];
+  if(st==='wait'){
+    steps=[{nar:'请求对象处于活动状态，通信在后台推进。',run:function(d){set(0,'active','active');return sleep(d);}},
+      {nar:'MPI_Wait 阻塞，直到这个操作完成——完成前什么也不做。',run:function(d){rqs[0].classList.add('blocked');return sleep(d*1.4);}},
+      {nar:'完成：request 被置为 MPI_REQUEST_NULL，缓冲区现在可以安全改写。',run:function(d){set(0,'done','NULL');bufTxt('可改写');return sleep(d);}}];
+  }else if(st==='test'){
+    steps=[{nar:'MPI_Test 立刻返回，flag=0 表示还没完成。',run:function(d){set(0,'active','active');return sleep(d);}},
+      {nar:'flag=0：请求仍有效，什么都不能动。',run:function(d){return sleep(d*1.1);}},
+      {nar:'再查一次，flag=1，请求被释放。',run:function(d){set(0,'done','NULL');return sleep(d);}}];
+  }else if(st==='waitall'||st==='testall'){
+    steps=[{nar:'三个请求同时挂着，谁先完成不确定。',run:function(d){rqs.forEach(function(r){r.classList.add('active');});return sleep(d);}},
+      {nar:st==='testall'?'MPI_Testall 是全有或全无：只完成两个，flag 依然是 0。':'MPI_Waitall 一直等，直到最后一个也完成。',
+       run:function(d){set(0,'done','NULL');set(1,'done','NULL');return sleep(d*1.3);}},
+      {nar:'三个都完成，整批释放。',run:function(d){set(2,'done','NULL');bufTxt('可改写');return sleep(d);}}];
+  }else if(st==='waitany'||st==='testany'){
+    steps=[{nar:'任意一个完成就算数，index 指出是哪一个。',run:function(d){rqs.forEach(function(r){r.classList.add('active');});return sleep(d);}},
+      {nar:'第 0 个先完成：index=0，该位置被置为 NULL，其余继续。',run:function(d){set(0,'done','NULL');return sleep(d);}}];
+  }else if(st==='waitsome'||st==='testsome'){
+    steps=[{nar:'至少一个完成就返回，把这一批完成的都交出来。',run:function(d){rqs.forEach(function(r){r.classList.add('active');});return sleep(d);}},
+      {nar:'outcount=2，indices=[0,2]：一次收两个，少一轮往返。',run:function(d){set(0,'done','NULL');set(2,'done','NULL');return sleep(d);}}];
+  }else if(st==='free'){
+    steps=[{nar:'MPI_Request_free 释放的是句柄，不是通信本身。',run:function(d){set(0,'active','active');return sleep(d);}},
+      {nar:'句柄被回收，但数据仍在后台传输，你再也无法查询它的进度。',run:function(d){set(0,'dead','已释放');bufTxt('何时可改写？');return sleep(d);}}];
+  }else if(st==='cancel'){
+    steps=[{nar:'取消是对“尚未匹配”的请求生效的，对已发出的发送只是尽量。',run:function(d){set(0,'active','active');return sleep(d);}},
+      {nar:'取消之后必须再 Wait/Test 收尾，请求才真正释放。',run:function(d){set(0,'dead','已取消');return sleep(d);}}];
+  }else if(st==='cancelled'){
+    steps=[{nar:'Cancel 之后，用 status 问一句：到底取消成功没有。',run:function(d){set(0,'dead','已取消');return sleep(d);}},
+      {nar:'flag=1：数据没有被传输，缓冲区内容是未定义的。',run:function(d){return sleep(d);}}];
+  }else if(st==='init'){
+    steps=[{nar:'创建持久请求：参数被记住，但一条数据都不会发出去。',run:function(d){set(0,'dead','未启动');return sleep(d);}},
+      {nar:'之后每次 MPI_Start 就等价于重发一次，省掉句柄初始化的开销。',run:function(d){set(0,'active','active');return sleep(d);}}];
+  }else if(st==='start'||st==='startall'){
+    steps=[{nar:'持久请求此刻还是休眠的，只有扳机被扣下才会工作。',run:function(d){rqs.forEach(function(r){r.classList.add('dead');});return sleep(d);}},
+      {nar:st==='startall'?'MPI_Startall 一次扣动一排，实现可以合并开销。':'MPI_Start 扣一次扳机，等同于用同样参数发起一次非阻塞操作。',
+       run:function(d){rqs.forEach(function(r){set(+r.dataset.k,'active','active');});return sleep(d);}}];
+  }
+  return {steps:steps};
+};
+
+/* 门闸 */
+MODELS.gate=function(cv,f,state,ctx){
+  var n=5, procs='';
+  for(var k=0;k<n;k++)procs+=procHTML(k,'rank '+k);
+  cv.innerHTML='<div class="gate-wrap" style="position:relative;padding-top:40px">'+
+    '<div class="gateline"></div>'+
+    '<div style="display:flex;gap:34px;align-items:flex-end">'+procs+'</div>'+
+    '<div style="text-align:center;margin-top:18px;font-family:var(--mono);font-size:10px;color:var(--ink3)">arrived: <span id="cnt">0</span> / 5</div>'+
+  '</div>';
+  var ps=$$('.proc',cv), line=$('.gateline',cv), cnt=$('#cnt',cv);
+  var arrived=0;
+  var steps=[
+    {nar:'P0 先到，它不能往下走，只能等。',run:function(d){ps[0].classList.add('blocked');arrived=1;cnt.textContent='1';return sleep(d);}},
+    {nar:'P1、P2 陆续到达，先到的都在等——等待不是空转，是被实现挂起的。',run:function(d){ps[1].classList.add('blocked');ps[2].classList.add('blocked');arrived=3;cnt.textContent='3';return sleep(d*1.2);}},
+    {nar:'还差两个，先到的进程一动不动。',run:function(d){ps[3].classList.add('blocked');arrived=4;cnt.textContent='4';return sleep(d);}},
+    {nar:'最后一个到达：门开，五个人同一时刻返回。',run:function(d){ps[4].classList.add('blocked');arrived=5;cnt.textContent='5';
+      setTimeout(function(){line.classList.add('open');},dur(120));
+      return sleep(d).then(function(){ps.forEach(function(p){p.classList.remove('blocked');p.classList.add('on');});});}}
+  ];
+  return {steps:steps};
+};
+
+/* 一对多 */
+MODELS.fanout=function(cv,f,state,ctx){
+  var n=4, kind=f.fo;
+  var right='';
+  for(var k=0;k<n;k++)right+='<div style="display:flex;align-items:center;gap:12px">'+procHTML(k,kind==='scatter'?'块 '+k:'副本')+'</div>';
+  cv.innerHTML='<div style="display:flex;align-items:center;gap:150px;padding:10px 0">'+
+    procHTML('R',kind==='bcast'?'源数据':'整块数据')+
+    '<div style="display:flex;flex-direction:column;gap:10px">'+right+'</div></div>';
+  var root=$('.proc',cv), targets=$$('.proc',cv).slice(1);
+  var steps=[
+    {nar:kind==='bcast'?'根进程手里有一份完整数据，其余进程的缓冲区还是空的。':'根进程手里是一整块连续数据，还没有切。',
+     run:function(d){root.classList.add('on');return sleep(d*0.8);}},
+    {nar:'发起集合调用：所有进程必须都参与，缺一个就整体卡死。',run:function(d){return sleep(d*0.7);}},
+    {nar:kind==='bcast'?'数据沿树形路径扩散，不是根节点逐个发，耗时接近对数增长。':'按 rank 顺序切成等份，第 i 份只发给进程 i。',
+     run:function(d){
+       var jobs=targets.map(function(t,i){
+         return sleep(i*90).then(function(){return fly(cv,root,t,{dur:480,n:2,label:kind==='scatter'?'块'+i:''});})
+           .then(function(){t.classList.add('on');});
+       });
+       return Promise.all(jobs).then(function(){return sleep(d*0.4);});
+     }},
+    {nar:'结束：每个进程都拿到了属于自己的那一份。',run:function(d){return sleep(d*0.5);}}
+  ];
+  return {steps:steps};
+};
+
+/* 多对一 */
+MODELS.fanin=function(cv,f,state,ctx){
+  var n=4, kind=f.fi, left='';
+  for(var k=0;k<n;k++)left+='<div style="display:flex;align-items:center;gap:12px">'+procHTML(k,kind==='reduce'?String(k+1):'块 '+k)+'</div>';
+  cv.innerHTML='<div style="display:flex;align-items:center;gap:150px;padding:10px 0">'+
+    '<div style="display:flex;flex-direction:column;gap:10px">'+left+'</div>'+
+    procHTML('R',kind==='reduce'?'结果':'收齐')+'</div>';
+  var root=$$('.proc',cv).pop(), srcs=$$('.proc',cv).slice(0,-1);
+  var steps=[
+    {nar:'每个进程手里各有一份局部结果，还没有汇总。',run:function(d){srcs.forEach(function(p){p.classList.add('on');});return sleep(d*0.8);}},
+    {nar:'发起集合调用，根进程按 rank 预留好位置。',run:function(d){root.classList.add('on');return sleep(d*0.6);}},
+    {nar:kind==='reduce'?'归约不是收齐再算：树形归约在中途就开始两两合并，深度为对数级。':'各进程把数据交上来，按 rank 顺序拼进根的缓冲区。',
+     run:function(d){
+       var chain=Promise.resolve();
+       srcs.forEach(function(p,i){
+         chain=chain.then(function(){
+           return fly(cv,p,root,{dur:430,n:2,label:kind==='reduce'?'+':''})
+             .then(function(){ p.classList.add('dim'); });
+         });
+       });
+       return chain.then(function(){return sleep(d*0.4);});
+     }},
+    {nar:kind==='reduce'?'根进程拿到的是 1+2+3+4 的结果。':'根缓冲区里现在是完整的一整块，第 i 段来自进程 i。',
+     run:function(d){
+       var v=$('.v',root);
+       if(v&&kind==='reduce'){v.textContent='= 10';}
+       return sleep(d);
+     }}
+  ];
+  return {steps:steps};
+};
+
+/* 多对多 */
+MODELS.mesh=function(cv,f,state,ctx){
+  var me=f.me||'allgather', n=4;
+  if(me==='scan'){
+    cv.innerHTML='<div style="display:flex;align-items:center;gap:18px;padding:20px 0">'+
+      [0,1,2,3].map(function(k){return '<div class="node" data-k="'+k+'" style="min-width:64px;text-align:center">'+(k+1)+'</div>';}).join('')+
+      '</div>';
+    var ns=$$('.node',cv);
+    var acc=0;
+    return {steps:[
+      {nar:'前缀归约：每个进程只关心“自己和之前所有人”的合并结果。',run:function(d){return sleep(d*0.7);}},
+      {nar:'P0 得到 1；P1 拿到 1+2=3；依次累加。',run:function(d){
+        var p=Promise.resolve();
+        for(var k=1;k<n;k++){(function(k){
+          p=p.then(function(){
+            ns[k].classList.add('on');
+            var prev=parseInt(ns[k-1].textContent,10);
+            ns[k].textContent=(prev+k+1);
+            return sleep(d*0.6);
+          });
+        })(k);}
+        return p;
+      }},
+      {nar:'与 Allreduce 的区别：每个人拿到的是前缀，不是全体总和。',run:function(d){return sleep(d);}}
+    ]};
+  }
+
+  var head='<div class="mrow"><span></span><div style="display:flex;gap:6px">'+
+    [0,1,2,3].map(function(j){return '<div class="cell diag" style="background:transparent;box-shadow:none;color:var(--ink3)">P'+j+'</div>';}).join('')+'</div></div>';
+  var rows='';
+  for(var i=0;i<n;i++){
+    rows+='<div class="mrow"><span class="rlab">P'+i+'</span><div style="display:flex;gap:6px">';
+    for(var j=0;j<n;j++){
+      var txt = me==='alltoall' ? (i+'→'+j) : (me==='allreduce'?'Σ':'d'+j);
+      rows+='<div class="cell" data-i="'+i+'" data-j="'+j+'">'+txt+'</div>';
+    }
+    rows+='</div></div>';
+  }
+  cv.innerHTML='<div class="mesh" style="gap:6px">'+head+rows+'</div>';
+  var cells=$$('.cell[data-i]',cv);
+  function cell(i,j){return cells[i*n+j];}
+
+  var nar2={
+    allgather:'每一列代表一份数据，从它的主人扩散到所有人：recvbuf 里第 j 段来自进程 j。',
+    alltoall:'每个人都给每个人发一份，是彻底的数据换手，通信量随进程数平方增长。',
+    allreduce:'先归约再分发，最后每个格子里都是同一个全局结果。',
+    reduce_scatter:'整体归约后按段切分，每人只保留自己那一段，省掉不必要的搬运。'
+  }[me]||'';
+
+  var steps=[
+    {nar:'每个进程先准备好自己那一份局部数据。',run:function(d){cells.forEach(function(c){if(c.dataset.i===c.dataset.j)c.classList.add('f');});return sleep(d);}},
+    {nar:'发起集合调用。'+(me==='alltoall'?'注意对角线是自己发给自己的那一片。':''),run:function(d){return sleep(d*0.6);}},
+    {nar:nar2,run:function(d){
+      var p=Promise.resolve();
+      if(me==='allreduce'){
+        p=p.then(function(){cells.forEach(function(c){c.classList.add('f');});return sleep(d);});
+      }else if(me==='reduce_scatter'){
+        for(var i=0;i<n;i++){(function(i){p=p.then(function(){
+          for(var j=0;j<n;j++)cell(j,i).classList.add('f');
+          return sleep(d*0.5);});})(i);}
+      }else{
+        for(var j=0;j<n;j++){(function(j){p=p.then(function(){
+          for(var i=0;i<n;i++)cell(i,j).classList.add('f');
+          return sleep(d*0.5);});})(j);}
+      }
+      return p;
+    }},
+    {nar:'结束：每个人都持有自己需要的那一份完整结果。',run:function(d){return sleep(d*0.5);}}
+  ];
+  return {steps:steps};
+};
+
+/* 布局拼块 */
+MODELS.layout=function(cv,f,state,ctx){
+  var lo=f.lo||'scatterv';
+  var counts=[3,2,3], displs=[0,3,5], total=8;
+  var blocks='';
+  for(var i=0;i<total;i++){
+    var owner=-1;
+    for(var g=0;g<counts.length;g++){ if(i>=displs[g]&&i<displs[g]+counts[g])owner=g; }
+    blocks+='<div class="blk" data-o="'+owner+'" style="flex:1">'+i+'</div>';
+  }
+  cv.innerHTML='<div class="mem" style="max-width:600px">'+
+    '<div class="ruler">'+ [0,1,2,3,4,5,6,7].map(function(i){return '<span>'+i+'</span>';}).join('') +'</div>'+
+    '<div class="memrow">'+blocks+'</div>'+
+    '<div style="display:flex;gap:8px;margin-top:14px;align-items:center">'+
+      '<span style="font-family:var(--mono);font-size:10px;color:var(--ink3);width:74px">counts</span>'+
+      counts.map(function(c){return '<span class="node" style="min-width:44px;text-align:center">'+c+'</span>';}).join('')+
+    '</div>'+
+    '<div style="display:flex;gap:8px;margin-top:8px;align-items:center">'+
+      '<span style="font-family:var(--mono);font-size:10px;color:var(--ink3);width:74px">displs</span>'+
+      displs.map(function(c){return '<span class="node" style="min-width:44px;text-align:center">'+c+'</span>';}).join('')+
+    '</div>'+
+    '<div id="tip" style="margin-top:16px;font-size:12px;color:var(--ink3);font-family:var(--mono);min-height:18px"></div>'+
+  '</div>';
+  var bs=$$('.blk',cv), nodes=$$('.node',cv), tip=$('#tip',cv);
+  var steps=[
+    {nar:lo.indexOf('gather')>=0||lo.indexOf('allgather')>=0?'根进程先按 recvcounts 决定每段多长、从哪儿开始。':'发送端先按 sendcounts 与 senddispls 把整块数据划好。',
+     run:function(d){return sleep(d);}},
+    {nar:'偏移以元素为单位，不是字节——这里最常算错。',run:function(d){nodes.forEach(function(x){x.classList.add('on');});return sleep(d*1.1);}},
+    {nar:'按段搬运，每段对应一个进程。',run:function(d){
+      var p=Promise.resolve();
+      [0,1,2].forEach(function(g){
+        p=p.then(function(){
+          bs.forEach(function(b){if(+b.dataset.o===g)b.classList.add('on');});
+          tip.textContent='段 '+g+'：count='+counts[g]+'  displ='+displs[g];
+          return sleep(d*0.7);
+        });
+      });
+      return p;
+    }},
+    {nar:'越界或偏移重叠不会报错，只会让数据静默地错位。',run:function(d){return sleep(d*0.8);}}
+  ];
+  return {steps:steps};
+};
+
+/* ===================== 启动 ===================== */
+ORDER.forEach(function(n){FUNCS[n].__nm=n;});
+window.addEventListener('hashchange',go);
+if(!location.hash)location.hash='#/';
+go();
+</script>
+</body>
+</html>
